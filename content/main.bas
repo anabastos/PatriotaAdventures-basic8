@@ -83,13 +83,13 @@ def down(y, delta, speed)
 enddef
 
 def moveRight(x, delta, speed)
-	newX = x + delta * SPEED
+	newX = x + delta * speed
 	if newX > 150 then newX = 149
 	return newX
 enddef
 
 def moveLeft(x, delta, speed)
-	newX = x - delta * SPEED
+	newX = x - delta * speed
 	if newX < 0 then newX = 0
 	return newX
 enddef
@@ -124,7 +124,7 @@ endclass
 def takeDamage(enemy, idx)
 	enemy.health = enemy.health -1
 	if enemy.health = 0 then
-		remove(alive_enemies, ix)
+		remove(alive_enemies, idx)
 		if enemy.withDrop = true then
 			drop = new(cBonus)
 			drop.setPosition(enemy.x, enemy.y)
@@ -280,7 +280,7 @@ def setBullets(delta, origin)
 					endif
 					
 					if instLeftShrapnel.y = 0 and isRemoved <> 1 then
-						remove(leftShrapnels, idxBullet)
+						remove(leftShrapnels, idxShrapnels)
 					else
 						newY = up(instLeftShrapnel.y, delta, origin.bulletSpeed)
 						newX = moveLeft(instLeftShrapnel.x, delta, origin.bulletSpeed / 8)
@@ -305,7 +305,7 @@ def setBullets(delta, origin)
 					endif
 					
 					if instRightShrapnel.y = 0 and isRemoved <> 1 then
-						remove(rightShrapnels, idxBullet)
+						remove(rightShrapnels, idxShrapnels)
 					else
 						newY = up(instRightShrapnel.y, delta, origin.bulletSpeed)
 						newX = moveRight(instRightShrapnel.x, delta, origin.bulletSpeed / 8)
@@ -342,9 +342,9 @@ def setBullets(delta, origin)
 
 	' b = ticks contados para o spawn de outra bala
 	b = b + 1
-    if b = origin.bulletSpawn then
+    if b >= origin.bulletSpawn then
 		spawnNewBullet(origin)
-		if origin.bulletSpawn = MAX_SPAWN then
+		if origin.niobioLvl >= 3 then
 			spawnNewShrapnels(origin)
 		endif
 		b = 0
@@ -354,46 +354,38 @@ def setBullets(delta, origin)
 enddef
 
 def setEnemies(delta, patriota)
-	handleEnemies = coroutine
-	(
-		lambda(delta)
-		(
-			for e in alive_enemies
-				spr lgbtSprite, e.x, e.y
-			next
-			for b in bonuses
-				spr zapSprite, b.x, x.y + 20
-			next
-		)
-		delta
-	)
-	start(handleEnemies)
+	for e in alive_enemies
+		e.y = e.y + delta * 6
+		if e.y > 100 then
+			e.y = 20
+		endif
+		spr lgbtSprite, e.x, e.y
+	next
+	for bonusInst in bonuses
+		spr zapSprite, bonusInst.x, bonusInst.y + 20
+	next
 enddef
 
-def ursalEnemies(delta)
+def spawnWave(delta)
 	spawnEnemies = coroutine
 	(
 		lambda(delta)
 		(
-			enemy = new(cEnemy)
-			enemy.setPosition(50, 20)
-			enemy.setEnemyProperties(0)
-			push(alive_enemies, enemy)
-
-			wait_for(5)
-			enemy = new(cEnemy)
-			enemy.setPosition(80, 20)
-			enemy.setEnemyProperties(0)
-			push(alive_enemies, enemy)
-
-			wait_for(5)
-			enemy = new(cEnemy)
-			enemy.setPosition(100, 20)
-			enemy.setEnemyProperties(0)
-			push(alive_enemies, enemy)
+			for i = 0 to MAX_SPAWN - 1
+				enemy = new(cEnemy)
+				enemy.setPosition(20 + i * 20, 20)
+				enemy.setEnemyProperties(0)
+				push(alive_enemies, enemy)
+				wait_for(10)
+			next
 		)
+		delta
 	)
 	start(spawnEnemies)
+enddef
+
+def levelName(n)
+	text 4, 4, n, rgba(149, 255, 119, 200)
 enddef
 
 patriota = new(cPatriota)
@@ -437,8 +429,8 @@ def setPatriota(delta, patriota)
 		img patriotrometro_3, 2, 105
 		iNiobioWarning = iNiobioWarning + 1
 		if iNiobioWarning > 0 and iNiobioWarning < 10 then
-			text 20, 105, "Seu niobio esta" rgba(226, 106, 106)
-			text 14, 115, "no máximo poder!!!" rgba(226, 106, 106)
+			text 20, 105, "Seu niobio esta", rgba(226, 106, 106)
+			text 14, 115, "no máximo poder!!!", rgba(226, 106, 106)
 		elseif iNiobioWarning >= 10 then
 			iNiobioWarning = 0
 		endif
@@ -450,20 +442,43 @@ enddef
 t = 0
 REM play "T120 B6 E6 D#6 E6 F#6 G#3 F#6 G#6 A6 A#6 B3", 0, 0, true
 
+waveSpawned = 0
+
 def game(delta)
 	if screen = URSAL then
 		img fiesp_bg, 0, 0
-		ursalEnemies(delta)
+		levelName("FASE 1 - FIESP")
+	elseif screen = CUBA then
+		img fiesp_bg, 0, 0
+		levelName("FASE 2 - CUBA")
+	elseif screen = VENEZUELA then
+		img fiesp_bg, 0, 0
+		levelName("FASE 3 - VENEZUELA")
+	elseif screen = CHINA then
+		img fiesp_bg, 0, 0
+		levelName("FASE 4 - CHINA")
 	endif
-	'debugMouse()
 
 	patriota = setPatriota(delta, patriota)
-	
-	if patriota.life = 0 then
+	setBullets(delta, patriota)
+	setEnemies(delta, patriota)
+
+	' acabou a onda: passa de fase (ou repete a ultima)
+	if waveSpawned = 1 and len(alive_enemies) = 0 then
+		if screen < CHINA then
+			screen = screen + 1
+		endif
+		waveSpawned = 0
+	endif
+
+	if waveSpawned = 0 then
+		spawnWave(delta)
+		waveSpawned = 1
+	endif
+
+	if patriota.life < 1 then
 		stage = GAMEOVER
 	endif
-	' setBullets(delta, patriota)
-	setEnemies(delta, patriota)
 enddef
 
 t = 0
