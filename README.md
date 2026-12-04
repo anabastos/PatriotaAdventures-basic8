@@ -1,12 +1,31 @@
-## Patriota Adventures
+# Patriota Adventures
+
+**Jogue no navegador: <https://anabastos.me/PatriotaAdventures-basic8/>**
+
+Bullet hell feito em BASIC8 durante uma live, na pandemia. Foi muito divertido de fazer — e o
+resultado é esse aqui: um patriota atirando nos inimigos vermelhos da URSAL em quatro fases.
 
 ![Imagem da FIESP](./fiesp.png "Fase 1 - Destruindo a URSAL na FIESP")
 
-#### Plot
+## Como jogar
+
+| tecla | ação |
+|---|---|
+| ← ↑ ↓ → (ou WASD) | mover |
+| espaço | atirar (segura para manter o ritmo) |
+| R | reiniciar |
+
+- **4 fases**: FIESP, Cuba, Venezuela e China.
+- **Nióbio**: os inimigos derrubam bônus; cada um sobe o nível do tiro (até 3) e no máximo ele
+  ainda solta estilhaço.
+- 3 vidas, com um instante de invencibilidade depois de tomar dano.
+
+## Plot
+
 Um cidadão de bem luta contra a ameaça comunista em seu pais.
 Para isso é preciso atirar e matar todos os inimigos vermelhos da URSAL.
 
-#### MVP
+## MVP
 
 - [x] Patriota aparecer
 - [x] Patriota move
@@ -19,9 +38,31 @@ Para isso é preciso atirar e matar todos os inimigos vermelhos da URSAL.
 - [x] Pegar bonus (fakenews)
 - [x] power upss
 - [x] colisao melhor
-- [x] Estrilhaco de Tiro 
+- [x] Estrilhaco de Tiro
 - [ ] Inimigo atira
 - [x] Colisao inimigo x patriota
 - [ ] Colisao tiro inimigo x patriota
 - [x] Game over
 - [ ] Comportamento de cada inimigo em cada fase
+
+## O disco (BASIC8)
+
+O BASIC8 é um *fantasy computer* de desktop que interpreta BASIC — não existe compilar pra código
+de máquina.
+
+- `content/` é o projeto: `main.bas` (código), `info.json` (metadados) e os assets (`.sprite`,
+  `.tiles`, `.map`, `.quantized`).
+- `PatriotaAdventures.b8` é o cartridge: um zip desses arquivos. No BASIC8, `Head → Import → From a
+  ".b8" file` e o disk aparece pronto pra rodar.
+- Pra gerar um executável (Windows/macOS/Linux) é pelo disk **Player Maker**, dentro do BASIC8 —
+  passo a passo no [EXPORT.md](EXPORT.md).
+
+## Estrutura
+
+| caminho | o que é |
+|---|---|
+| `content/` | o jogo em BASIC8 (`main.bas` + assets) |
+| `docs/` | a versão jogável no navegador (port em canvas) — é o que o GitHub Pages serve |
+| `PatriotaAdventures.b8` | o cartridge importável no BASIC8 |
+| `EXPORT.md` | como empacotar o executável com o Player Maker |
+| `resumo.md` | notas do jogo: plot original, missões e ideias que ficaram de fora |
