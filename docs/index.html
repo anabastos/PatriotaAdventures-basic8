@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patriota Adventures — jogue no navegador</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; background: #07080a; color: #d7ffce;
+      font-family: ui-monospace, "JetBrains Mono", monospace;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 14px; padding: 18px;
+    }
+    h1 { font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: #95ff77; margin: 0; }
+    canvas {
+      width: min(96vw, 640px); height: auto; image-rendering: pixelated;
+      border: 1px solid #24352a; border-radius: 8px; background: #0a0f0c;
+      box-shadow: 0 30px 80px -40px #95ff77;
+    }
+    .bar { display: flex; gap: 16px; font-size: 11.5px; color: #6f8a75; flex-wrap: wrap; justify-content: center; }
+    kbd { border: 1px solid #2c4433; border-bottom-width: 2px; border-radius: 4px; padding: 1px 5px; color: #b8ffa6; }
+    .note { font-size: 11px; color: #4f6355; max-width: 60ch; text-align: center; line-height: 1.6; }
+  </style>
+</head>
+
+<body>
+  <h1>patriota adventures</h1>
+  <canvas id="game" width="160" height="120"></canvas>
+  <div class="bar">
+    <span><kbd>←↑↓→</kbd> mover</span>
+    <span><kbd>espaço</kbd> atirar</span>
+    <span><kbd>R</kbd> reiniciar</span>
+  </div>
+  <p class="note" style="max-width:640px">
+    Feito na <b>SPJAM 2016</b> em BASIC8 (bullet hell). Esta é a versão portada pra rodar no
+    navegador — o disk original fica em
+    <a href="https://github.com/anabastos/PatriotaAdventures-basic8" style="color:#95ff77">anabastos/PatriotaAdventures-basic8</a>.
+  </p>
+  <p class="note">
+    Porta jogável do <code>content/main.bas</code> (BASIC8), com a mesma lógica corrigida: tiro,
+    estilhaço no nióbio máximo, ondas de bichinhos e as 4 fases.
+  </p>
+
+  <script>
+    'use strict';
+
+    var canvas = document.getElementById('game');
+    var ctx = canvas.getContext('2d');
+    var W = 160, H = 120;
+
+    var LEVELS = [
+      { name: 'FASE 1 - FIESP', tint: '#0d1a12' },
+      { name: 'FASE 2 - CUBA', tint: '#1a0d12' },
+      { name: 'FASE 3 - VENEZUELA', tint: '#1a160d' },
+      { name: 'FASE 4 - CHINA', tint: '#170d1a' }
+    ];
+
+    var MAX_POWERUPS = 3;
+    var keys = {};
+
+    document.addEventListener('keydown', function (e) {
+      keys[e.key] = true;
+      if (e.key === ' ') e.preventDefault();
+      if (e.key === 'r' || e.key === 'R') reset();
+    });
+    document.addEventListener('keyup', function (e) { keys[e.key] = false; });
+
+    var state;
+
+    function reset() {
+      state = {
+        stage: 'title',
+        t: 0,
+        level: 0,
+        lives: 3,
+        power: 0,
+        bullets: [],
+        shrapnels: [],
+        enemies: [],
+        bonuses: [],
+        wave: 0,
+        waveTimer: 0,
+        spawnQueue: 0,
+        invuln: 0,
+        cooldown: 0,
+        message: ''
+      };
+    }
+
+    var player = { x: 76, y: 86, w: 9, h: 11, speed: 62 };
+
+    function spawnWave() {
+      state.spawnQueue = 6;
+      state.waveTimer = 0;
+    }
+
+    function update(dt) {
+      state.t += dt;
+
+      if (state.stage === 'title') {
+        if (state.t > 1.6) { state.stage = 'play'; spawnWave(); }
+        return;
+      }
+
+      if (state.stage === 'over') {
+        if (state.t > 2.6) { reset(); }
+        return;
+      }
+
+      // ---- player
+      var sp = player.speed * dt;
+      var dx = 0, dy = 0;
+      if (keys.ArrowLeft || keys.a) dx -= 1;
+      if (keys.ArrowRight || keys.d) dx += 1;
+      if (keys.ArrowUp || keys.w) dy -= 1;
+      if (keys.ArrowDown || keys.s) dy += 1;
+      if (dx && dy) { dx *= 0.7071; dy *= 0.7071; }
+
+      player.x = clamp(player.x + dx * sp, 4, W - 12);
+      player.y = clamp(player.y + dy * sp, 10, H - 18);
+
+      // ---- tiro
+      var spawnEvery = [0.34, 0.20, 0.16, 0.12][state.power];
+      var bulletSpeed = [90, 150, 190, 210][state.power];
+
+      state.cooldown -= dt;
+      if ((keys[' '] || keys.Space) && state.cooldown <= 0) {
+        state.bullets.push({ x: player.x + 4, y: player.y - 2, speed: bulletSpeed });
+        state.cooldown = spawnEvery;
+
+        if (state.power >= MAX_POWERUPS) {
+          state.shrapnels.push({ x: player.x + 4, y: player.y - 2, vx: -26, vy: -bulletSpeed * 0.9 });
+          state.shrapnels.push({ x: player.x + 4, y: player.y - 2, vx: 26, vy: -bulletSpeed * 0.9 });
+        }
+      }
+
+      // ---- balas
+      for (var i = state.bullets.length - 1; i >= 0; i--) {
+        var b = state.bullets[i];
+        b.y -= b.speed * dt;
+        if (b.y < 0) { state.bullets.splice(i, 1); continue; }
+
+        for (var j = state.enemies.length - 1; j >= 0; j--) {
+          var en = state.enemies[j];
+          if (hit(b.x, b.y, en)) {
+            state.bullets.splice(i, 1);
+            en.hp -= 1;
+            if (en.hp <= 0) {
+              state.enemies.splice(j, 1);
+              if (en.drop) state.bonuses.push({ x: en.x, y: en.y });
+            }
+            break;
+          }
+        }
+      }
+
+      // ---- estilhaços
+      for (var s = state.shrapnels.length - 1; s >= 0; s--) {
+        var sh = state.shrapnels[s];
+        sh.x += sh.vx * dt;
+        sh.y += sh.vy * dt;
+        if (sh.y < 0 || sh.x < 0 || sh.x > W) { state.shrapnels.splice(s, 1); continue; }
+
+        for (var k = state.enemies.length - 1; k >= 0; k--) {
+          var e2 = state.enemies[k];
+          if (hit(sh.x, sh.y, e2)) {
+            state.shrapnels.splice(s, 1);
+            e2.hp -= 1;
+            if (e2.hp <= 0) state.enemies.splice(k, 1);
+            break;
+          }
+        }
+      }
+
+      // ---- spawn da onda
+      if (state.spawnQueue > 0) {
+        state.waveTimer -= dt;
+        if (state.waveTimer <= 0) {
+          var idx = 6 - state.spawnQueue;
+          state.enemies.push({
+            x: 18 + idx * 22,
+            y: 14 + (idx % 2) * 8,
+            vy: 7 + state.level * 1.5,
+            hp: 1,
+            drop: Math.random() < 0.3
+          });
+          state.spawnQueue -= 1;
+          state.waveTimer = 0.35;
+        }
+      }
+
+      // ---- inimigos
+      for (var m = state.enemies.length - 1; m >= 0; m--) {
+        var e = state.enemies[m];
+        e.y += e.vy * dt;
+        if (e.y > H - 10) e.y = 12;
+
+        if (state.invuln <= 0 && hit(player.x + 4, player.y + 5, e, 6)) {
+          state.lives -= 1;
+          state.invuln = 1.2;
+          if (state.lives < 1) { state.stage = 'over'; state.t = 0; }
+        }
+      }
+
+      if (state.invuln > 0) state.invuln -= dt;
+
+      // ---- bônus
+      for (var n = state.bonuses.length - 1; n >= 0; n--) {
+        var bo = state.bonuses[n];
+        bo.y += 22 * dt;
+        if (bo.y > H) { state.bonuses.splice(n, 1); continue; }
+        if (near(player.x + 4, player.y + 5, bo, 8)) {
+          state.power = Math.min(MAX_POWERUPS, state.power + 1);
+          state.bonuses.splice(n, 1);
+        }
+      }
+
+      // ---- troca de fase
+      if (state.spawnQueue === 0 && state.enemies.length === 0) {
+        state.level = Math.min(LEVELS.length - 1, state.level + 1);
+        state.message = LEVELS[state.level].name;
+        spawnWave();
+      }
+    }
+
+    function draw() {
+      var bg = LEVELS[state.level].tint;
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // chão listrado (paulista vibe)
+      ctx.fillStyle = 'rgba(149,255,119,0.05)';
+      for (var i = 0; i < W; i += 8) ctx.fillRect(i, H - 6, 4, 2);
+
+      // inimigos (vermelhinhos)
+      state.enemies.forEach(function (e) {
+        ctx.fillStyle = '#ff4d5e';
+        ctx.fillRect(e.x | 0, e.y | 0, 7, 7);
+        ctx.fillStyle = '#7a0010';
+        ctx.fillRect((e.x | 0) + 1, (e.y | 0) + 2, 2, 2);
+        ctx.fillRect((e.x | 0) + 4, (e.y | 0) + 2, 2, 2);
+      });
+
+      // bônus (zap)
+      state.bonuses.forEach(function (b) {
+        ctx.fillStyle = '#95ff77';
+        ctx.fillRect(b.x | 0, b.y | 0, 5, 7);
+        ctx.fillStyle = '#0a0f0c';
+        ctx.fillRect((b.x | 0) + 2, (b.y | 0) + 1, 1, 3);
+      });
+
+      // balas
+      ctx.fillStyle = '#e8ffe1';
+      state.bullets.forEach(function (b) { ctx.fillRect(b.x | 0, b.y | 0, 1, 3); });
+
+      // estilhaços
+      ctx.fillStyle = '#ffd75c';
+      state.shrapnels.forEach(function (s) { ctx.fillRect(s.x | 0, s.y | 0, 1, 2); });
+
+      // patriota
+      if (!(state.invuln > 0 && (state.t * 12 | 0) % 2)) {
+        ctx.fillStyle = '#95ff77';
+        ctx.fillRect(player.x | 0, player.y | 0, 8, 5);       // cabeça
+        ctx.fillRect((player.x | 0) + 2, (player.y | 0) + 5, 4, 5); // corpo
+        ctx.fillStyle = '#0a0f0c';
+        ctx.fillRect((player.x | 0) + 1, (player.y | 0) + 2, 2, 1); // óculos
+        ctx.fillRect((player.x | 0) + 5, (player.y | 0) + 2, 2, 1);
+      }
+
+      // HUD
+      ctx.fillStyle = '#95ff77';
+      ctx.font = '6px monospace';
+      ctx.textBaseline = 'top';
+      ctx.fillText(LEVELS[state.level].name, 4, 4);
+      ctx.fillText('VIDAS ' + state.lives, 4, H - 10);
+      ctx.fillText('NIOBIO ' + state.power + '/' + MAX_POWERUPS, W - 66, H - 10);
+
+      if (state.stage === 'title') {
+        ctx.fillStyle = '#95ff77';
+        ctx.font = '10px monospace';
+        ctx.fillText('PATRIOTA', 44, 48);
+        ctx.fillText('ADVENTURES', 34, 62);
+        ctx.font = '6px monospace';
+        ctx.fillStyle = '#7fae86';
+        ctx.fillText('setas + espaco', 48, 78);
+      }
+
+      if (state.stage === 'over') {
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = '#ff6b6b';
+        ctx.font = '12px monospace';
+        ctx.fillText('GAME OVER', 36, 52);
+      }
+    }
+
+    function hit(x, y, e, size) {
+      var d = size || 5;
+      return Math.abs(x - (e.x + 3)) <= d && Math.abs(y - (e.y + 3)) <= d;
+    }
+
+    function near(x, y, b, d) {
+      return Math.abs(x - b.x) <= d && Math.abs(y - b.y) <= d;
+    }
+
+    function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+    var last = performance.now();
+    function loop(now) {
+      var dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      if (state) { update(dt); draw(); }
+      requestAnimationFrame(loop);
+    }
+
+    reset();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+
+</html>
