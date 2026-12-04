@@ -17,7 +17,7 @@
     }
     h1 { font-size: 12px; letter-spacing: .24em; text-transform: uppercase; color: #95ff77; margin: 0; }
     .screen {
-      width: min(96vw, 720px); aspect-ratio: 4 / 3; display: block;
+      width: min(96vw, 720px); aspect-ratio: 5 / 4; display: block;
       border: 1px solid #26382b; border-radius: 10px; background: #05070a;
       box-shadow: 0 24px 70px -40px #95ff77, 0 0 0 1px rgba(149,255,119,.06);
       overflow: hidden;
@@ -32,7 +32,7 @@
 
 <body>
   <h1>patriota adventures</h1>
-  <div class="screen"><canvas id="game" width="160" height="120"></canvas></div>
+  <div class="screen"><canvas id="game" width="160" height="128"></canvas></div>
   <div class="bar">
     <span><kbd>←↑↓→</kbd> mover</span>
     <span><kbd>espaço</kbd> / <kbd>Z</kbd> atirar</span>
@@ -53,7 +53,7 @@
     var ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
-    var W = 160, H = 120;
+    var W = 160, H = 128;   // resolução do BASIC8: 160x128
     var TICK = 1 / 60;              // BASIC8 roda a 60 ticks/s
 
     /* ---- constantes copiadas do main.bas ---- */
