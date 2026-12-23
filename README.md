@@ -16,11 +16,13 @@ resultado é esse aqui: um patriota atirando nos inimigos vermelhos da URSAL em 
 O tiro é automático. No celular, use o direcional que aparece na tela.
 
 - **4 fases**: FIESP (bandeiras), Cuba (bandeiras e foices), Venezuela (bandeiras, com foices vindo dos cantos) e
-  China (só foices). A foice aguenta 3 tiros.
+  China (só foices). A foice aguenta 2 tiros. Cada fase tem de 5 a 6 waves, e a dificuldade
+  sobe até a China; passar dela vence o jogo.
+- **Ritmo**: as waves (`PHASE_WAVES`), velocidades e intervalos ficam no começo do `main.bas`.
 - **Nióbio**: às vezes (10%) um inimigo derruba um zap ao morrer; cada um sobe o nível do tiro (até 3) e no máximo ele
   ainda solta estilhaço.
 - **Tiros inimigos**: a bandeira solta glitter pra baixo e a foice mira no patriota.
-- 3 vidas, mostradas no topo da tela, com um instante de invencibilidade depois de tomar dano.
+- 3 vidas por fase, mostradas no topo da tela, com um instante de invencibilidade depois de tomar dano.
 
 ## Plot
 

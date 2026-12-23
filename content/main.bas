@@ -19,6 +19,7 @@ INSTRUCTION = 1
 INGAME = 2
 GAMEOVER = 3
 LEVELSTART = 4
+VICTORY = 5
 
 ' Screens
 URSAL = 0
@@ -29,14 +30,69 @@ CHINA = 3
 'Stats
 LIFES = 3
 SPEED = 50
-MAX_SPAWN = 6
 DROP_RATE = 10 ' chance (%) de um inimigo soltar o zap ao morrer
-ENEMY_SHOT_TICKS = 90 ' um inimigo atira a cada 90 ticks (1,5 segundo); menor = mais dificil
 ENEMY_SHOT_SPEED = 45 ' pixels por segundo
 
 ' Enemys
 LGBT_ENEMY = 0
 MARX_ENEMY = 1
+
+' Ritmo de cada fase, na ordem: FIESP, Cuba, Venezuela, China
+FALL_SPEED = list(9, 11, 13, 13) ' queda dos inimigos, em pixels por segundo
+SIDE_SPEED = list(25, 28, 30, 32) ' velocidade lateral de quem vem dos cantos
+ENEMY_SHOT_TICKS = list(100, 80, 70, 60) ' um tiro inimigo a cada n ticks (60 = 1 segundo)
+SPAWN_TICKS = list(25, 20, 18, 15) ' intervalo entre um inimigo e o proximo da wave
+
+WAVE_PAUSE = 60 ' respiro entre uma wave e outra
+WAVE_LIMIT = 900 ' depois de 15 segundos a proxima wave vem mesmo com ate
+WAVE_LEFTOVER = 3 ' este tanto de inimigos ainda na tela
+
+' Quem vem na wave
+BANDEIRAS = 0
+MISTURA = 1
+FOICES = 2
+' Por onde vem
+LINHA = 0
+CANTOS = 1
+
+' Waves de cada fase: list(quem, por onde, quantos)
+PHASE_WAVES = list
+(
+	list ' FIESP: so bandeiras, para pegar o jeito
+	(
+		list(BANDEIRAS, LINHA, 4),
+		list(BANDEIRAS, LINHA, 6),
+		list(BANDEIRAS, CANTOS, 4),
+		list(BANDEIRAS, LINHA, 7),
+		list(BANDEIRAS, CANTOS, 6)
+	),
+	list ' Cuba: aparecem as foices
+	(
+		list(BANDEIRAS, LINHA, 7),
+		list(MISTURA, LINHA, 5),
+		list(BANDEIRAS, CANTOS, 6),
+		list(MISTURA, LINHA, 7),
+		list(MISTURA, CANTOS, 6)
+	),
+	list ' Venezuela: foices tambem pelos cantos
+	(
+		list(MISTURA, LINHA, 7),
+		list(BANDEIRAS, CANTOS, 8),
+		list(FOICES, CANTOS, 4),
+		list(MISTURA, LINHA, 8),
+		list(FOICES, LINHA, 5),
+		list(MISTURA, CANTOS, 8)
+	),
+	list ' China: so foices
+	(
+		list(FOICES, LINHA, 5),
+		list(FOICES, CANTOS, 4),
+		list(FOICES, LINHA, 7),
+		list(FOICES, CANTOS, 6),
+		list(FOICES, LINHA, 8),
+		list(FOICES, CANTOS, 8)
+	)
+)
 
 stage = INTRO
 screen = URSAL
@@ -139,7 +195,7 @@ class cEnemy(point)
 			behavior = DESCE
 		elseif n = MARX_ENEMY then
 			size = 6
-			health = 3
+			health = 2
 			behavior = DESCE
 		endif
 	enddef
@@ -152,7 +208,7 @@ class cEnemy(point)
 
 	def move(delta)
 		if behavior = DIAGONAL then
-			x = x + dirX * delta * 30
+			x = x + dirX * delta * get(SIDE_SPEED, screen)
 			if x < 0 then
 				x = 0
 				dirX = 1
@@ -160,10 +216,8 @@ class cEnemy(point)
 				x = 160 - size
 				dirX = -1
 			endif
-			y = y + delta * 10
-		else
-			y = y + delta * 6
 		endif
+		y = y + delta * get(FALL_SPEED, screen)
 		if y > 100 then
 			y = 20
 		endif
@@ -519,7 +573,7 @@ enemyShotTick = 0
 def setEnemyShots(delta, p)
 	' sorteia quem atira
 	enemyShotTick = enemyShotTick + 1
-	if enemyShotTick >= ENEMY_SHOT_TICKS then
+	if enemyShotTick >= get(ENEMY_SHOT_TICKS, screen) then
 		enemyShotTick = 0
 		if len(alive_enemies) > 0 then
 			' rnd(0, 0) da erro no BASIC8, entao sozinho ele atira sem sorteio
@@ -528,7 +582,10 @@ def setEnemyShots(delta, p)
 				idxShooter = rnd(0, len(alive_enemies) - 1)
 			endif
 			shooter = get(alive_enemies, idxShooter)
-			push(enemy_shots, newEnemyShot(shooter, p))
+			' so atira do alto: rente ao chao nao daria tempo de desviar
+			if shooter.y < 70 then
+				push(enemy_shots, newEnemyShot(shooter, p))
+			endif
 		endif
 	endif
 
@@ -562,45 +619,84 @@ def setEnemies(delta, patriota)
 	next
 enddef
 
-' Inimigos de cada fase; n e a posicao na onda (0 a MAX_SPAWN - 1)
-'   FIESP:     bandeiras LGBT em linha
-'   Cuba:      bandeiras e foices alternadas, em linha
-'   Venezuela: bandeiras em linha e foices vindo dos cantos
-'   China:     so foices, vindo dos cantos
-def newEnemy(n)
+' Cria o inimigo n (0 a count - 1) da wave w
+def newEnemy(w, n)
+	count = get(w, 2)
 	enemy = new(cEnemy)
-	enemy.setPosition(20 + n * 20, 20)
-	if screen = CHINA or (screen <> URSAL and n mod 2 = 1) then
+	if get(w, 0) = FOICES or (get(w, 0) = MISTURA and n mod 2 = 1) then
 		enemy.setEnemyProperties(MARX_ENEMY)
-		if screen <> CUBA then
-			' alterna canto esquerdo e direito
-			if n mod 4 < 2 then
-				enemy.setPosition(0, 20 + n * 4)
-				enemy.setDiagonal(1)
-			else
-				enemy.setPosition(154, 20 + n * 4)
-				enemy.setDiagonal(-1)
-			endif
-		endif
 	else
 		enemy.setEnemyProperties(LGBT_ENEMY)
+	endif
+	if get(w, 1) = CANTOS then
+		' alterna canto esquerdo e direito
+		if n mod 2 = 0 then
+			enemy.setPosition(0, 18)
+			enemy.setDiagonal(1)
+		else
+			enemy.setPosition(160 - enemy.size, 18)
+			enemy.setDiagonal(-1)
+		endif
+	else
+		' espalha a linha pela largura da tela
+		enemy.setPosition(8 + n * 134 / (count - 1), 16)
 	endif
 	return enemy
 enddef
 
-' Um inimigo a cada 10 ticks, ate completar a onda
-spawned = 0
-spawnTick = 0
-def spawnWave()
-	if spawned < MAX_SPAWN then
-		if spawnTick mod 10 = 0 then
-			push(alive_enemies, newEnemy(spawned))
-			spawned = spawned + 1
-		endif
-		spawnTick = spawnTick + 1
-	endif
+waveIdx = 0 ' wave atual da fase
+spawned = 0 ' quantos inimigos dela ja entraram
+waveTick = 0
+clearTick = 0 ' ha quanto tempo a tela esta limpa
+
+def startWave(n)
+	waveIdx = n
+	spawned = 0
+	waveTick = 0
 enddef
 
+' Limpa a tela e volta para a primeira wave da fase
+def resetPhase()
+	clear(alive_enemies)
+	clear(enemy_shots)
+	clear(own_bullets)
+	clear(leftShrapnels)
+	clear(rightShrapnels)
+	enemyShotTick = 0
+	startWave(0)
+enddef
+
+' Solta os inimigos da wave e chama a proxima.
+' Devolve true quando a fase acabou
+def updateWaves()
+	phaseW = get(PHASE_WAVES, screen)
+	currentW = get(phaseW, waveIdx)
+	if spawned < get(currentW, 2) then
+		if waveTick mod get(SPAWN_TICKS, screen) = 0 then
+			push(alive_enemies, newEnemy(currentW, spawned))
+			spawned = spawned + 1
+		endif
+	else
+		isLast = waveIdx = len(phaseW) - 1
+		if len(alive_enemies) = 0 then
+			if isLast then
+				return true
+			endif
+			' tela limpa: respira e segue
+			clearTick = clearTick + 1
+			if clearTick >= WAVE_PAUSE then
+				clearTick = 0
+				startWave(waveIdx + 1)
+				return false
+			endif
+		elseif waveTick >= WAVE_LIMIT and len(alive_enemies) <= WAVE_LEFTOVER and not isLast then
+			startWave(waveIdx + 1)
+			return false
+		endif
+	endif
+	waveTick = waveTick + 1
+	return false
+enddef
 def levelName()
 	if screen = URSAL then
 		return "FIESP"
@@ -652,7 +748,7 @@ def setPatriota(delta, patriota)
 		img patriotrometro_2, 2, 105
 	elseif patriota.niobioLvl = 3 then
 		patriota.bulletSpeed = 310
-		patriota.bulletSpawn = MAX_SPAWN
+		patriota.bulletSpawn = 6
 		img patriotrometro_3, 2, 105
 		' avisa por 3 segundos quando chega no maximo
 		if iNiobioWarning < 180 then
@@ -685,17 +781,14 @@ def game(delta)
 	setEnemyShots(delta, patriota)
 	showStatus(patriota.life)
 
-	' acabou a onda: passa de fase (ou repete a ultima)
-	if spawned = MAX_SPAWN and len(alive_enemies) = 0 then
+	if updateWaves() then
 		if screen < CHINA then
 			screen = screen + 1
+			patriota.life = LIFES ' cada fase comeca com todas as vidas
 			stage = LEVELSTART
+		else
+			stage = VICTORY
 		endif
-		spawned = 0
-		spawnTick = 0
-	endif
-	if stage = INGAME then
-		spawnWave()
 	endif
 
 	if patriota.life < 1 then
@@ -714,9 +807,7 @@ def showLevel(delta)
 	tl = tl + 1
 	if tl > 120 then
 		tl = 0
-		' ninguem comeca a fase com tiro vindo
-		clear(enemy_shots)
-		enemyShotTick = 0
+		resetPhase()
 		stage = INGAME
 	endif
 enddef
@@ -750,6 +841,24 @@ def gameovers(delta)
 		stage = LEVELSTART
 	endif
 	tgo = tgo + 1
+enddef
+
+tv = 0
+def showVictory(delta)
+	rectfill 0, 0, 159, 127, rgba(0, 0, 0)
+	centered(44, "VOCE VENCEU!", rgba(149, 255, 119))
+	centered(64, "URSAL DERROTADA", rgba(255, 255, 255))
+	tv = tv + 1
+	if tv > 300 then
+		' recomeca do zero
+		tv = 0
+		patriota.life = LIFES
+		patriota.niobioLvl = 0
+		iNiobioWarning = 0
+		clear(bonuses)
+		screen = URSAL
+		stage = LEVELSTART
+	endif
 enddef
 
 ti = 0
@@ -793,5 +902,7 @@ update_with(drv, lambda(delta)(
 		game(delta)
 	elseif stage = GAMEOVER then
 		gameovers(delta)
+	elseif stage = VICTORY then
+		showVictory(delta)
 	endif
 ))
