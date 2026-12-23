@@ -11,12 +11,14 @@ alive_enemies = list()
 leftShrapnels = list()
 rightShrapnels = list()
 bonuses = list()
+enemy_shots = list()
 
 ' Stage
 INTRO = 0
 INSTRUCTION = 1
 INGAME = 2
 GAMEOVER = 3
+LEVELSTART = 4
 
 ' Screens
 URSAL = 0
@@ -28,7 +30,9 @@ CHINA = 3
 LIFES = 3
 SPEED = 50
 MAX_SPAWN = 6
-DROP_RATE = 30 ' chance (%) de um inimigo soltar o zap ao morrer
+DROP_RATE = 10 ' chance (%) de um inimigo soltar o zap ao morrer
+ENEMY_SHOT_TICKS = 90 ' um inimigo atira a cada 90 ticks (1,5 segundo); menor = mais dificil
+ENEMY_SHOT_SPEED = 45 ' pixels por segundo
 
 ' Enemys
 LGBT_ENEMY = 0
@@ -49,10 +53,14 @@ patriotrometro_3 = load_resource("patriotrometro3.quantized")
 
 ' Maps
 fiesp_bg = load_resource("fiesp_bg.quantized")
+cuba_bg = load_resource("cuba_bg.quantized")
+venezuela_bg = load_resource("venezuela_bg.quantized")
+china_bg = load_resource("china_bg.quantized")
 inst_bg  = load_resource("inst_bg.quantized")
 
 ' Sprites
 patriotaSprite = load_resource("patriota.sprite")
+patriotaHitSprite = load_resource("patriota_atingido.sprite")
 zapSprite = load_resource("zap.sprite")
 bulletSprite = load_resource("bullet.sprite")
 
@@ -111,6 +119,7 @@ DIAGONAL = 1
 
 class cEnemy(point)
 	kind = 0
+	size = 0 ' largura e altura do sprite
 	health = 0
 	behavior = 0
 	dirX = 0
@@ -125,9 +134,11 @@ class cEnemy(point)
 		kind = n
 		withDrop = rnd(1, 100) <= DROP_RATE
 		if n = LGBT_ENEMY then
+			size = 10
 			health = 1
 			behavior = DESCE
 		elseif n = MARX_ENEMY then
+			size = 6
 			health = 3
 			behavior = DESCE
 		endif
@@ -145,8 +156,8 @@ class cEnemy(point)
 			if x < 0 then
 				x = 0
 				dirX = 1
-			elseif x > 154 then
-				x = 154
+			elseif x > 160 - size then
+				x = 160 - size
 				dirX = -1
 			endif
 			y = y + delta * 10
@@ -171,27 +182,41 @@ def takeDamage(enemy, idx)
 	endif
 enddef
 
-def isTouched(a, b, size)
-    x = a.x - b.x 
-	y = a.y - b.y
-	if abs(x) <= size and abs(y) <= size then
-		return true
-	else
+' Dois retangulos (x, y, largura, altura) se encostam na tela?
+def overlaps(ax, ay, aw, ah, bx, by, bw, bh)
+	if ax + aw <= bx or bx + bw <= ax then
 		return false
 	endif
-enddef
-
-' Algo com size x size pixels, desenhado em ox, oy, encostou no corpo do patriota?
-' O sprite tem 15x20, mas o corpo ocupa so as colunas 2 a 10; o resto e o
-' celular e espaco vazio
-def isTouchingBody(ox, oy, size, p)
-	if ox + size - 1 < p.x + 2 or ox > p.x + 10 then
-		return false
-	endif
-	if oy + size - 1 < p.y + 1 or oy > p.y + 19 then
+	if ay + ah <= by or by + bh <= ay then
 		return false
 	endif
 	return true
+enddef
+
+' O tiro (4x4) encostou no inimigo? 1 pixel de folga em volta
+def isShotTouching(shot, enemy)
+	return overlaps(shot.x - 1, shot.y - 1, 6, 6, enemy.x, enemy.y, enemy.size, enemy.size)
+enddef
+
+' Um inimigo ou tiro (size x size) encostou no patriota? O sprite tem 15x20, mas com
+' bastante vazio em volta, entao a conta e feita por partes
+def isTouchingBody(ox, oy, size, p)
+	' cabeca
+	if overlaps(ox, oy, size, size, p.x + 4, p.y + 1, 6, 7) then
+		return true
+	endif
+	' tronco e pernas
+	if overlaps(ox, oy, size, size, p.x + 1, p.y + 8, 10, 12) then
+		return true
+	endif
+	' braco com o celular
+	return overlaps(ox, oy, size, size, p.x + 10, p.y + 4, 4, 7)
+enddef
+
+' O zap (8x8) e mais facil de pegar: vale o sprite inteiro do patriota,
+' com celular e tudo, e mais 3 pixels de folga em volta
+def isPickingUp(ox, oy, p)
+	return overlaps(ox, oy, 8, 8, p.x - 3, p.y - 3, 21, 26)
 enddef
 
 ' Texto com fundo escuro, para dar leitura em cima de qualquer cenario
@@ -211,15 +236,25 @@ def heart(hx, hy, c)
 enddef
 
 ' Um coracao por vida; os perdidos ficam cinza
-def showLifes(n)
-	rectfill 128, 14, 159, 25, rgba(0, 0, 0)
+def showLifes(n, hx, hy, gap)
 	for idxLife = 0 to LIFES - 1
 		if idxLife < n then
-			heart(131 + idxLife * 9, 16, rgba(255, 50, 70))
+			heart(hx + idxLife * gap, hy, rgba(255, 50, 70))
 		else
-			heart(131 + idxLife * 9, 16, rgba(80, 80, 80))
+			heart(hx + idxLife * gap, hy, rgba(80, 80, 80))
 		endif
 	next
+enddef
+
+' Vidas no canto de cima, durante o jogo
+def showStatus(n)
+	rectfill 0, 0, 97, 12, rgba(0, 0, 0)
+	text 4, 3, "VIDAS " + str(n), rgba(255, 255, 255)
+	showLifes(n, 66, 3, 10)
+enddef
+
+def centered(cy, s, c)
+	text (160 - len(s) * 8) / 2, cy, s, c
 enddef
 
 class cBullet(point)
@@ -228,8 +263,8 @@ class cBullet(point)
 	  y = yb
 	enddef
 	
-	def checkIfIsTouched(shots, instbullet, idxBullet, instenemy, idxEnemy, size)
-    	if isTouched(instbullet, instenemy, size) then
+	def checkIfIsTouched(shots, instbullet, idxBullet, instenemy, idxEnemy)
+    	if isShotTouching(instbullet, instenemy) then
 			takeDamage(instenemy, idxEnemy)
 			remove(shots, idxBullet)
 			return 1
@@ -291,8 +326,10 @@ class cPatriota(point)
 		endif
 
 	setPosition(px, py)
-	' pisca enquanto esta invencivel
-	if indestructableTime mod 10 < 5 then
+	' pisca vermelho depois de um golpe, enquanto esta invencivel
+	if indestructableTime mod 12 >= 6 then
+		spr patriotaHitSprite, x, y
+	else
 		spr patriotaSprite, x, y
 	endif
     enddef
@@ -348,12 +385,12 @@ def spawnNewShrapnels(origin)
 enddef
 
 ' Verifica se o tiro acertou algum inimigo (e remove os dois da tela)
-def hitAnyEnemy(shots, shot, idxShot, size)
+def hitAnyEnemy(shots, shot, idxShot)
 	hit = 0
 	if len(alive_enemies) > 0 then
 		for idxEnemy = len(alive_enemies) - 1 to 0 step -1
 			instenemy = get(alive_enemies, idxEnemy)
-			if shot.checkIfIsTouched(shots, shot, idxShot, instenemy, idxEnemy, size) = 1 then
+			if shot.checkIfIsTouched(shots, shot, idxShot, instenemy, idxEnemy) = 1 then
 				hit = 1
 				exit
 			endif
@@ -368,7 +405,7 @@ def setShrapnels(shrapnels, delta, origin, dir)
 		' de tras pra frente, porque remove da lista durante o laco
 		for idxShrapnels = len(shrapnels) - 1 to 0 step -1
 			instShrapnel = get(shrapnels, idxShrapnels)
-			if hitAnyEnemy(shrapnels, instShrapnel, idxShrapnels, 5) = 0 then
+			if hitAnyEnemy(shrapnels, instShrapnel, idxShrapnels) = 0 then
 				if instShrapnel.y = 0 then
 					remove(shrapnels, idxShrapnels)
 				else
@@ -400,7 +437,7 @@ def setBullets(delta, origin)
 			spr bulletSprite, instbullet.x, instbullet.y
 
 			' Remove bullets that hit an enemy or are on top
-			if hitAnyEnemy(own_bullets, instbullet, idxBullet, 10) = 0 then
+			if hitAnyEnemy(own_bullets, instbullet, idxBullet) = 0 then
 				if instbullet.y = 0 then
 					remove(own_bullets, idxBullet)
 				endif
@@ -416,6 +453,93 @@ def setBullets(delta, origin)
 			spawnNewShrapnels(origin)
 		endif
 		b = 0
+	endif
+enddef
+
+class cEnemyShot(point)
+	kind = 0
+	velX = 0
+	velY = 0
+
+	def setPosition(xb, yb)
+		x = xb
+		y = yb
+	enddef
+
+	def setVelocity(vx, vy)
+		velX = vx
+		velY = vy
+	enddef
+
+	def move(delta)
+		x = x + velX * delta
+		y = y + velY * delta
+	enddef
+
+	def isOutside()
+		return x < -4 or x > 160 or y < 8 or y > 128
+	enddef
+endclass
+
+' A bandeira solta glitter reto pra baixo; a foice mira no patriota
+def newEnemyShot(enemy, p)
+	eshot = new(cEnemyShot)
+	eshot.kind = enemy.kind
+	eshot.setPosition(enemy.x + enemy.size / 2 - 2, enemy.y + enemy.size / 2 - 2)
+	eshot.setVelocity(0, ENEMY_SHOT_SPEED)
+	if enemy.kind = MARX_ENEMY then
+		aimX = p.x + 4 - eshot.x
+		aimY = p.y + 8 - eshot.y
+		dist = sqr(aimX * aimX + aimY * aimY)
+		if dist > 0 then
+			eshot.setVelocity(aimX / dist * ENEMY_SHOT_SPEED, aimY / dist * ENEMY_SHOT_SPEED)
+		endif
+	endif
+	return eshot
+enddef
+
+def drawEnemyShot(sx, sy, n, k)
+	border = rgba(255, 255, 255)
+	core = rgba(255, 0, 77)
+	if n = LGBT_ENEMY then
+		' glitter: vai trocando de cor
+		if k mod 16 < 4 then
+			core = rgba(255, 163, 0)
+		elseif k mod 16 < 8 then
+			core = rgba(0, 135, 81)
+		elseif k mod 16 < 12 then
+			core = rgba(41, 173, 255)
+		endif
+	endif
+	rectfill sx, sy, sx + 3, sy + 3, border
+	rectfill sx + 1, sy + 1, sx + 2, sy + 2, core
+enddef
+
+enemyShotTick = 0
+def setEnemyShots(delta, p)
+	' sorteia quem atira
+	enemyShotTick = enemyShotTick + 1
+	if enemyShotTick >= ENEMY_SHOT_TICKS then
+		enemyShotTick = 0
+		if len(alive_enemies) > 0 then
+			shooter = get(alive_enemies, rnd(0, len(alive_enemies) - 1))
+			push(enemy_shots, newEnemyShot(shooter, p))
+		endif
+	endif
+
+	if len(enemy_shots) > 0 then
+		for idxEnemyShot = len(enemy_shots) - 1 to 0 step -1
+			enemyShot = get(enemy_shots, idxEnemyShot)
+			enemyShot.move(delta)
+			if isTouchingBody(enemyShot.x, enemyShot.y, 4, p) then
+				p.takeHit()
+				remove(enemy_shots, idxEnemyShot)
+			elseif enemyShot.isOutside() then
+				remove(enemy_shots, idxEnemyShot)
+			else
+				drawEnemyShot(enemyShot.x, enemyShot.y, enemyShot.kind, enemyShotTick)
+			endif
+		next
 	endif
 enddef
 
@@ -472,8 +596,15 @@ def spawnWave()
 	endif
 enddef
 
-def levelName(n)
-	caption(4, 2, n, rgba(149, 255, 119))
+def levelName()
+	if screen = URSAL then
+		return "FIESP"
+	elseif screen = CUBA then
+		return "CUBA"
+	elseif screen = VENEZUELA then
+		return "VENEZUELA"
+	endif
+	return "CHINA"
 enddef
 
 patriota = new(cPatriota)
@@ -486,7 +617,7 @@ def setPatriota(delta, patriota)
 	if len(alive_enemies) > 0 then
 		for enemyIdx = 0 to len(alive_enemies) - 1
 			enemyInst = get(alive_enemies, enemyIdx)
-			if isTouchingBody(enemyInst.x, enemyInst.y, 5, patriota) then
+			if isTouchingBody(enemyInst.x, enemyInst.y, enemyInst.size, patriota) then
 				patriota.takeHit()
 			endif
 		 next
@@ -495,7 +626,7 @@ def setPatriota(delta, patriota)
 	if len(bonuses) > 0 then
 		for bonusIdx = len(bonuses) - 1 to 0 step -1
 			bonusInst = get(bonuses, bonusIdx)
-			if isTouchingBody(bonusInst.x, bonusInst.y + 20, 8, patriota) then
+			if isPickingUp(bonusInst.x, bonusInst.y + 20, patriota) then
 				patriota.powerUp()
 				remove(bonuses, bonusIdx)
 			endif
@@ -535,36 +666,53 @@ REM play "T120 B6 E6 D#6 E6 F#6 G#3 F#6 G#6 A6 A#6 B3", 0, 0, true
 def game(delta)
 	if screen = URSAL then
 		img fiesp_bg, 0, 0
-		faseName = "FASE 1 - FIESP"
 	elseif screen = CUBA then
-		img fiesp_bg, 0, 0
-		faseName = "FASE 2 - CUBA"
+		img cuba_bg, 0, 0
 	elseif screen = VENEZUELA then
-		img fiesp_bg, 0, 0
-		faseName = "FASE 3 - VENEZUELA"
+		img venezuela_bg, 0, 0
 	elseif screen = CHINA then
-		img fiesp_bg, 0, 0
-		faseName = "FASE 4 - CHINA"
+		img china_bg, 0, 0
 	endif
 
 	patriota = setPatriota(delta, patriota)
 	setBullets(delta, patriota)
 	setEnemies(delta, patriota)
-	levelName(faseName)
-	showLifes(patriota.life)
+	setEnemyShots(delta, patriota)
+	showStatus(patriota.life)
 
 	' acabou a onda: passa de fase (ou repete a ultima)
 	if spawned = MAX_SPAWN and len(alive_enemies) = 0 then
 		if screen < CHINA then
 			screen = screen + 1
+			stage = LEVELSTART
 		endif
 		spawned = 0
 		spawnTick = 0
 	endif
-	spawnWave()
+	if stage = INGAME then
+		spawnWave()
+	endif
 
 	if patriota.life < 1 then
 		stage = GAMEOVER
+	endif
+enddef
+
+' Tela com o nome da fase e as vidas, por 2 segundos antes de cada fase
+tl = 0
+def showLevel(delta)
+	rectfill 0, 0, 159, 127, rgba(0, 0, 0)
+	centered(34, "FASE " + str(screen + 1), rgba(255, 255, 255))
+	centered(50, levelName(), rgba(149, 255, 119))
+	centered(80, "VIDAS", rgba(255, 255, 255))
+	showLifes(patriota.life, 62, 94, 15)
+	tl = tl + 1
+	if tl > 120 then
+		tl = 0
+		' ninguem comeca a fase com tiro vindo
+		clear(enemy_shots)
+		enemyShotTick = 0
+		stage = INGAME
 	endif
 enddef
 
@@ -579,7 +727,7 @@ def title(delta)
 	endif
 	text 4, 60, "PATRIOTA ADVENTURES", c
 	if t = 120 then
-		stage = INGAME
+		stage = LEVELSTART
 	   ' stage = INSTRUCTION
 	endif
 	t = t + 1
@@ -594,7 +742,7 @@ def gameovers(delta)
 	if tgo > 100 then
 		patriota.life = LIFES
 		tgo = 0
-		stage = INGAME
+		stage = LEVELSTART
 	endif
 	tgo = tgo + 1
 enddef
@@ -623,7 +771,7 @@ def instructions(delta)
 			caption(0, 10, "ACABE COM OS", rgba(255, 255, 255))
 			caption(0, 20, "VERMELHOS DA URSAL!!", rgba(255, 255, 255))
 		elseif ti <= 680 then
-			stage = INGAME
+			stage = LEVELSTART
 		endif
 	endif
 	ti = ti + 1
@@ -634,6 +782,8 @@ update_with(drv, lambda(delta)(
 		title(delta)
 	elseif stage = INSTRUCTION then
 		instructions(delta)
+	elseif stage = LEVELSTART then
+		showLevel(delta)
 	elseif stage = INGAME then
 		game(delta)
 	elseif stage = GAMEOVER then
