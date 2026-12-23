@@ -522,7 +522,12 @@ def setEnemyShots(delta, p)
 	if enemyShotTick >= ENEMY_SHOT_TICKS then
 		enemyShotTick = 0
 		if len(alive_enemies) > 0 then
-			shooter = get(alive_enemies, rnd(0, len(alive_enemies) - 1))
+			' rnd(0, 0) da erro no BASIC8, entao sozinho ele atira sem sorteio
+			idxShooter = 0
+			if len(alive_enemies) > 1 then
+				idxShooter = rnd(0, len(alive_enemies) - 1)
+			endif
+			shooter = get(alive_enemies, idxShooter)
 			push(enemy_shots, newEnemyShot(shooter, p))
 		endif
 	endif
