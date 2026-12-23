@@ -47,8 +47,11 @@ Dentro de \`b8p.app/Contents/Resources/\`:
 
 ## Versão web
 
-Existe também o **HTML Maker** (Workshop): gera uma página que roda o disk no navegador — bom pra
-colocar em `portellolabs.co`.
+A pasta `docs/` já é a versão web: `index.html` carrega o player oficial
+(`https://paladin-t.github.io/b8/builds/b8p.js`, em asm.js) e o disk empacotado em `b8p.data`. Pra
+atualizar depois de mexer em `content/`, rode `python3 tools/montar_web.py` (não precisa do BASIC8).
+
+Pra uma versão em WebAssembly, use o **HTML Maker** (Workshop) dentro do BASIC8 e marque **WASM**.
 
 ## Requisitos do bundle
 
