@@ -28,6 +28,7 @@ CHINA = 3
 LIFES = 3
 SPEED = 50
 MAX_SPAWN = 6
+DROP_RATE = 30 ' chance (%) de um inimigo soltar o zap ao morrer
 
 ' Enemys
 LGBT_ENEMY = 0
@@ -56,6 +57,9 @@ zapSprite = load_resource("zap.sprite")
 bulletSprite = load_resource("bullet.sprite")
 
 lgbtSprite = load_resource("lgbt.sprite")
+foiceSprite = load_resource("foicemartelo.sprite")
+
+srnd(ticks()) ' sorteio diferente a cada partida
 'sfx 4096+1,860,0.2,1,380,0.01
 ' \say "harder better faster stonger" , 150, 70, 110, 90
 
@@ -101,9 +105,16 @@ class cBonus(point)
 	enddef
 endclass
 
+' Comportamentos
+DESCE = 0
+DIAGONAL = 1
+
 class cEnemy(point)
+	kind = 0
 	health = 0
-	withDrop = true
+	behavior = 0
+	dirX = 0
+	withDrop = false
 
 	def setPosition(xe ,ye)
 		x = xe
@@ -111,12 +122,39 @@ class cEnemy(point)
 	enddef
 
 	def setEnemyProperties(n)
+		kind = n
+		withDrop = rnd(1, 100) <= DROP_RATE
 		if n = LGBT_ENEMY then
 			health = 1
-			behavior = 0
-		else if n = MARX_ENEMY
+			behavior = DESCE
+		elseif n = MARX_ENEMY then
 			health = 3
-			behavior = 0
+			behavior = DESCE
+		endif
+	enddef
+
+	' Entra por um canto da tela e atravessa na diagonal
+	def setDiagonal(d)
+		behavior = DIAGONAL
+		dirX = d
+	enddef
+
+	def move(delta)
+		if behavior = DIAGONAL then
+			x = x + dirX * delta * 30
+			if x < 0 then
+				x = 0
+				dirX = 1
+			elseif x > 154 then
+				x = 154
+				dirX = -1
+			endif
+			y = y + delta * 10
+		else
+			y = y + delta * 6
+		endif
+		if y > 100 then
+			y = 20
 		endif
 	enddef
 endclass
@@ -125,7 +163,7 @@ def takeDamage(enemy, idx)
 	enemy.health = enemy.health -1
 	if enemy.health = 0 then
 		remove(alive_enemies, idx)
-		if enemy.withDrop = true then
+		if enemy.withDrop then
 			drop = new(cBonus)
 			drop.setPosition(enemy.x, enemy.y)
 			push(bonuses, drop)
@@ -141,6 +179,47 @@ def isTouched(a, b, size)
 	else
 		return false
 	endif
+enddef
+
+' Algo com size x size pixels, desenhado em ox, oy, encostou no corpo do patriota?
+' O sprite tem 15x20, mas o corpo ocupa so as colunas 2 a 10; o resto e o
+' celular e espaco vazio
+def isTouchingBody(ox, oy, size, p)
+	if ox + size - 1 < p.x + 2 or ox > p.x + 10 then
+		return false
+	endif
+	if oy + size - 1 < p.y + 1 or oy > p.y + 19 then
+		return false
+	endif
+	return true
+enddef
+
+' Texto com fundo escuro, para dar leitura em cima de qualquer cenario
+' (cada letra da fonte do BASIC8 tem 8x8)
+def caption(cx, cy, s, c)
+	rectfill cx - 2, cy - 2, cx + len(s) * 8 + 1, cy + 9, rgba(0, 0, 0)
+	text cx, cy, s, c
+enddef
+
+def heart(hx, hy, c)
+	rectfill hx, hy, hx + 2, hy + 1, c
+	rectfill hx + 4, hy, hx + 6, hy + 1, c
+	rectfill hx, hy + 1, hx + 6, hy + 3, c
+	rectfill hx + 1, hy + 4, hx + 5, hy + 4, c
+	rectfill hx + 2, hy + 5, hx + 4, hy + 5, c
+	rectfill hx + 3, hy + 6, hx + 3, hy + 6, c
+enddef
+
+' Um coracao por vida; os perdidos ficam cinza
+def showLifes(n)
+	rectfill 128, 14, 159, 25, rgba(0, 0, 0)
+	for idxLife = 0 to LIFES - 1
+		if idxLife < n then
+			heart(131 + idxLife * 9, 16, rgba(255, 50, 70))
+		else
+			heart(131 + idxLife * 9, 16, rgba(80, 80, 80))
+		endif
+	next
 enddef
 
 class cBullet(point)
@@ -212,7 +291,10 @@ class cPatriota(point)
 		endif
 
 	setPosition(px, py)
-	spr patriotaSprite, x, y
+	' pisca enquanto esta invencivel
+	if indestructableTime mod 10 < 5 then
+		spr patriotaSprite, x, y
+	endif
     enddef
 	
 	def decreaseHealth()
@@ -229,13 +311,17 @@ class cPatriota(point)
 		endif
 	enddef
 
-	def checkIfIsTouched(instbullet, patriota, size)
+	' Cada golpe tira uma vida e da 1 segundo de invencibilidade
+	def takeHit()
+		if indestructableTime = 0 then
+			decreaseHealth()
+			indestructableTime = 60
+		endif
+	enddef
+
+	def updateIndestructable()
 		if indestructableTime > 0 then
 			indestructableTime = indestructableTime - 1
-		elseif isTouched(instbullet, patriota, size) then
-			patriota.decreaseHealth()
-			print(patriota.life)
-			indestructableTime = 60
 		endif
 	enddef
 endclass
@@ -335,15 +421,42 @@ enddef
 
 def setEnemies(delta, patriota)
 	for e in alive_enemies
-		e.y = e.y + delta * 6
-		if e.y > 100 then
-			e.y = 20
+		e.move(delta)
+		if e.kind = MARX_ENEMY then
+			spr foiceSprite, e.x, e.y
+		else
+			spr lgbtSprite, e.x, e.y
 		endif
-		spr lgbtSprite, e.x, e.y
 	next
 	for bonusInst in bonuses
 		spr zapSprite, bonusInst.x, bonusInst.y + 20
 	next
+enddef
+
+' Inimigos de cada fase; n e a posicao na onda (0 a MAX_SPAWN - 1)
+'   FIESP:     bandeiras LGBT em linha
+'   Cuba:      bandeiras e foices alternadas, em linha
+'   Venezuela: bandeiras em linha e foices vindo dos cantos
+'   China:     so foices, vindo dos cantos
+def newEnemy(n)
+	enemy = new(cEnemy)
+	enemy.setPosition(20 + n * 20, 20)
+	if screen = CHINA or (screen <> URSAL and n mod 2 = 1) then
+		enemy.setEnemyProperties(MARX_ENEMY)
+		if screen <> CUBA then
+			' alterna canto esquerdo e direito
+			if n mod 4 < 2 then
+				enemy.setPosition(0, 20 + n * 4)
+				enemy.setDiagonal(1)
+			else
+				enemy.setPosition(154, 20 + n * 4)
+				enemy.setDiagonal(-1)
+			endif
+		endif
+	else
+		enemy.setEnemyProperties(LGBT_ENEMY)
+	endif
+	return enemy
 enddef
 
 ' Um inimigo a cada 10 ticks, ate completar a onda
@@ -352,10 +465,7 @@ spawnTick = 0
 def spawnWave()
 	if spawned < MAX_SPAWN then
 		if spawnTick mod 10 = 0 then
-			enemy = new(cEnemy)
-			enemy.setPosition(20 + spawned * 20, 20)
-			enemy.setEnemyProperties(LGBT_ENEMY)
-			push(alive_enemies, enemy)
+			push(alive_enemies, newEnemy(spawned))
 			spawned = spawned + 1
 		endif
 		spawnTick = spawnTick + 1
@@ -363,26 +473,29 @@ def spawnWave()
 enddef
 
 def levelName(n)
-	text 4, 4, n, rgba(149, 255, 119, 200)
+	caption(4, 2, n, rgba(149, 255, 119))
 enddef
 
 patriota = new(cPatriota)
 
 iNiobioWarning = 0
 def setPatriota(delta, patriota)
+	patriota.updateIndestructable()
 	patriota.updatePosition(delta)
 	
 	if len(alive_enemies) > 0 then
 		for enemyIdx = 0 to len(alive_enemies) - 1
 			enemyInst = get(alive_enemies, enemyIdx)
-			patriota.checkIfIsTouched(enemyInst, patriota, 4)
+			if isTouchingBody(enemyInst.x, enemyInst.y, 5, patriota) then
+				patriota.takeHit()
+			endif
 		 next
 	endif
 	
 	if len(bonuses) > 0 then
 		for bonusIdx = len(bonuses) - 1 to 0 step -1
 			bonusInst = get(bonuses, bonusIdx)
-			if isTouched(patriota, bonusInst, 8) then
+			if isTouchingBody(bonusInst.x, bonusInst.y + 20, 8, patriota) then
 				patriota.powerUp()
 				remove(bonuses, bonusIdx)
 			endif
@@ -405,12 +518,11 @@ def setPatriota(delta, patriota)
 		patriota.bulletSpeed = 310
 		patriota.bulletSpawn = MAX_SPAWN
 		img patriotrometro_3, 2, 105
-		iNiobioWarning = iNiobioWarning + 1
-		if iNiobioWarning > 0 and iNiobioWarning < 10 then
-			text 20, 105, "Seu niobio esta", rgba(226, 106, 106)
-			text 14, 115, "no maximo poder!!!", rgba(226, 106, 106)
-		elseif iNiobioWarning >= 10 then
-			iNiobioWarning = 0
+		' avisa por 3 segundos quando chega no maximo
+		if iNiobioWarning < 180 then
+			iNiobioWarning = iNiobioWarning + 1
+			caption(20, 106, "Seu niobio esta", rgba(255, 220, 80))
+			caption(14, 116, "no maximo poder!!!", rgba(255, 220, 80))
 		endif
 	endif
 
@@ -423,21 +535,23 @@ REM play "T120 B6 E6 D#6 E6 F#6 G#3 F#6 G#6 A6 A#6 B3", 0, 0, true
 def game(delta)
 	if screen = URSAL then
 		img fiesp_bg, 0, 0
-		levelName("FASE 1 - FIESP")
+		faseName = "FASE 1 - FIESP"
 	elseif screen = CUBA then
 		img fiesp_bg, 0, 0
-		levelName("FASE 2 - CUBA")
+		faseName = "FASE 2 - CUBA"
 	elseif screen = VENEZUELA then
 		img fiesp_bg, 0, 0
-		levelName("FASE 3 - VENEZUELA")
+		faseName = "FASE 3 - VENEZUELA"
 	elseif screen = CHINA then
 		img fiesp_bg, 0, 0
-		levelName("FASE 4 - CHINA")
+		faseName = "FASE 4 - CHINA"
 	endif
 
 	patriota = setPatriota(delta, patriota)
 	setBullets(delta, patriota)
 	setEnemies(delta, patriota)
+	levelName(faseName)
+	showLifes(patriota.life)
 
 	' acabou a onda: passa de fase (ou repete a ultima)
 	if spawned = MAX_SPAWN and len(alive_enemies) = 0 then
@@ -456,17 +570,15 @@ enddef
 
 t = 0
 def title(delta)
-	if t > 1 then
-		if t mod 3 = 0 then
-			text 5, 10, "PATRIOTA ADVENTURES" rgba(50, 205, 50, 127)
-		elseif t mod 3 = 1 then
-			text 5, 10, "PATRIOTA ADVENTURES" rgba(0, 191, 255, 127)
-		elseif t mod 3 = 2 then
-			text 5, 10, "PATRIOTA ADVENTURES" rgba(0, 0, 205, 127)
-		endif
+	rectfill 0, 0, 159, 127, rgba(0, 0, 0)
+	c = rgba(50, 205, 50)
+	if t mod 60 >= 40 then
+		c = rgba(255, 220, 80)
+	elseif t mod 60 >= 20 then
+		c = rgba(0, 191, 255)
 	endif
-	
-	if t = 30 then
+	text 4, 60, "PATRIOTA ADVENTURES", c
+	if t = 120 then
 		stage = INGAME
 	   ' stage = INSTRUCTION
 	endif
@@ -476,11 +588,11 @@ enddef
 tgo = 0
 def gameovers(delta)
 	img inst_bg, 0, 0
-	text 45, 30, "GAME OVER" rgba(105, 105, 105,207)
+	caption(44, 30, "GAME OVER", rgba(255, 50, 70))
 	img brasilolhochorando, 35,50
 	
 	if tgo > 100 then
-		patriota.life = 3
+		patriota.life = LIFES
 		tgo = 0
 		stage = INGAME
 	endif
@@ -491,25 +603,25 @@ ti = 0
 def instructions(delta)
 	img inst_bg, 0, 0
 	img olavao, 50, 50
-	text 55, 105, "Olavo" rgba(105, 105, 105, 127)
+	caption(60, 105, "Olavo", rgba(255, 255, 255))
 	if ti > 1 then
 		if ti <= 150 then
-			text 10, 10, " O Brasil precisa" rgba(105, 105, 105, 207)
-			text 5, 20, "    de voce!!!" rgba(105, 105, 105, 207)
+			caption(4, 10, "O Brasil precisa", rgba(255, 255, 255))
+			caption(4, 20, "de voce!!!", rgba(255, 255, 255))
 		elseif ti <= 250 then
-			text 5, 10, "Estamos sendo" rgba(105, 105, 105, 207)
-			text 10, 20, " ameacados pelo" rgba(105, 105, 105, 207)
-		    text 10, 30, " comunismo!!1!!" rgba(105, 105, 105, 207)
+			caption(4, 10, "Estamos sendo", rgba(255, 255, 255))
+			caption(4, 20, "ameacados pelo", rgba(255, 255, 255))
+		    caption(4, 30, "comunismo!!1!!", rgba(255, 255, 255))
 		elseif ti <= 350 then
-			text 5, 10, "E a globo" rgba(105, 105, 105, 207)
-			text 5, 20, "  so mente!!" rgba(105, 105, 105, 207)
+			caption(4, 10, "E a globo", rgba(255, 255, 255))
+			caption(4, 20, "so mente!!", rgba(255, 255, 255))
 		elseif ti <= 450 then
-			text 3, 10, "Somente o verdadeiro" rgba(105, 105, 105, 207)
-			text 3, 20, "patriota pode trazer" rgba(105, 105, 105, 207)
-			text 3, 30, "a ordem e progresso" rgba(105, 105, 105, 207)
+			caption(0, 10, "Somente o verdadeiro", rgba(255, 255, 255))
+			caption(0, 20, "patriota pode trazer", rgba(255, 255, 255))
+			caption(0, 30, "a ordem e progresso", rgba(255, 255, 255))
 		elseif ti <= 550 then
-			text 5, 10, "ACABE COM OS" rgba(105, 105, 105, 207)
-			text 5, 20, "VERMELHOS DA URSAL!!" rgba(105, 105, 105, 207)
+			caption(0, 10, "ACABE COM OS", rgba(255, 255, 255))
+			caption(0, 20, "VERMELHOS DA URSAL!!", rgba(255, 255, 255))
 		elseif ti <= 680 then
 			stage = INGAME
 		endif
