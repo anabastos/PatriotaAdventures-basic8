@@ -11,6 +11,7 @@ alive_enemies = list()
 leftShrapnels = list()
 rightShrapnels = list()
 bonuses = list()
+enemy_shots = list()
 
 ' Stage
 INTRO = 0
@@ -30,6 +31,8 @@ LIFES = 3
 SPEED = 50
 MAX_SPAWN = 6
 DROP_RATE = 10 ' chance (%) de um inimigo soltar o zap ao morrer
+ENEMY_SHOT_TICKS = 90 ' um inimigo atira a cada 90 ticks (1,5 segundo); menor = mais dificil
+ENEMY_SHOT_SPEED = 45 ' pixels por segundo
 
 ' Enemys
 LGBT_ENEMY = 0
@@ -195,19 +198,19 @@ def isShotTouching(shot, enemy)
 	return overlaps(shot.x - 1, shot.y - 1, 6, 6, enemy.x, enemy.y, enemy.size, enemy.size)
 enddef
 
-' O inimigo encostou no desenho do patriota? O sprite tem 15x20, mas com
+' Um inimigo ou tiro (size x size) encostou no patriota? O sprite tem 15x20, mas com
 ' bastante vazio em volta, entao a conta e feita por partes
-def isTouchingBody(enemy, p)
+def isTouchingBody(ox, oy, size, p)
 	' cabeca
-	if overlaps(enemy.x, enemy.y, enemy.size, enemy.size, p.x + 4, p.y + 1, 6, 7) then
+	if overlaps(ox, oy, size, size, p.x + 4, p.y + 1, 6, 7) then
 		return true
 	endif
 	' tronco e pernas
-	if overlaps(enemy.x, enemy.y, enemy.size, enemy.size, p.x + 1, p.y + 8, 10, 12) then
+	if overlaps(ox, oy, size, size, p.x + 1, p.y + 8, 10, 12) then
 		return true
 	endif
 	' braco com o celular
-	return overlaps(enemy.x, enemy.y, enemy.size, enemy.size, p.x + 10, p.y + 4, 4, 7)
+	return overlaps(ox, oy, size, size, p.x + 10, p.y + 4, 4, 7)
 enddef
 
 ' O zap (8x8) e mais facil de pegar: vale o sprite inteiro do patriota,
@@ -453,6 +456,93 @@ def setBullets(delta, origin)
 	endif
 enddef
 
+class cEnemyShot(point)
+	kind = 0
+	velX = 0
+	velY = 0
+
+	def setPosition(xb, yb)
+		x = xb
+		y = yb
+	enddef
+
+	def setVelocity(vx, vy)
+		velX = vx
+		velY = vy
+	enddef
+
+	def move(delta)
+		x = x + velX * delta
+		y = y + velY * delta
+	enddef
+
+	def isOutside()
+		return x < -4 or x > 160 or y < 8 or y > 128
+	enddef
+endclass
+
+' A bandeira solta glitter reto pra baixo; a foice mira no patriota
+def newEnemyShot(enemy, p)
+	eshot = new(cEnemyShot)
+	eshot.kind = enemy.kind
+	eshot.setPosition(enemy.x + enemy.size / 2 - 2, enemy.y + enemy.size / 2 - 2)
+	eshot.setVelocity(0, ENEMY_SHOT_SPEED)
+	if enemy.kind = MARX_ENEMY then
+		aimX = p.x + 4 - eshot.x
+		aimY = p.y + 8 - eshot.y
+		dist = sqr(aimX * aimX + aimY * aimY)
+		if dist > 0 then
+			eshot.setVelocity(aimX / dist * ENEMY_SHOT_SPEED, aimY / dist * ENEMY_SHOT_SPEED)
+		endif
+	endif
+	return eshot
+enddef
+
+def drawEnemyShot(sx, sy, n, k)
+	border = rgba(255, 255, 255)
+	core = rgba(255, 0, 77)
+	if n = LGBT_ENEMY then
+		' glitter: vai trocando de cor
+		if k mod 16 < 4 then
+			core = rgba(255, 163, 0)
+		elseif k mod 16 < 8 then
+			core = rgba(0, 135, 81)
+		elseif k mod 16 < 12 then
+			core = rgba(41, 173, 255)
+		endif
+	endif
+	rectfill sx, sy, sx + 3, sy + 3, border
+	rectfill sx + 1, sy + 1, sx + 2, sy + 2, core
+enddef
+
+enemyShotTick = 0
+def setEnemyShots(delta, p)
+	' sorteia quem atira
+	enemyShotTick = enemyShotTick + 1
+	if enemyShotTick >= ENEMY_SHOT_TICKS then
+		enemyShotTick = 0
+		if len(alive_enemies) > 0 then
+			shooter = get(alive_enemies, rnd(0, len(alive_enemies) - 1))
+			push(enemy_shots, newEnemyShot(shooter, p))
+		endif
+	endif
+
+	if len(enemy_shots) > 0 then
+		for idxEnemyShot = len(enemy_shots) - 1 to 0 step -1
+			enemyShot = get(enemy_shots, idxEnemyShot)
+			enemyShot.move(delta)
+			if isTouchingBody(enemyShot.x, enemyShot.y, 4, p) then
+				p.takeHit()
+				remove(enemy_shots, idxEnemyShot)
+			elseif enemyShot.isOutside() then
+				remove(enemy_shots, idxEnemyShot)
+			else
+				drawEnemyShot(enemyShot.x, enemyShot.y, enemyShot.kind, enemyShotTick)
+			endif
+		next
+	endif
+enddef
+
 def setEnemies(delta, patriota)
 	for e in alive_enemies
 		e.move(delta)
@@ -527,7 +617,7 @@ def setPatriota(delta, patriota)
 	if len(alive_enemies) > 0 then
 		for enemyIdx = 0 to len(alive_enemies) - 1
 			enemyInst = get(alive_enemies, enemyIdx)
-			if isTouchingBody(enemyInst, patriota) then
+			if isTouchingBody(enemyInst.x, enemyInst.y, enemyInst.size, patriota) then
 				patriota.takeHit()
 			endif
 		 next
@@ -587,6 +677,7 @@ def game(delta)
 	patriota = setPatriota(delta, patriota)
 	setBullets(delta, patriota)
 	setEnemies(delta, patriota)
+	setEnemyShots(delta, patriota)
 	showStatus(patriota.life)
 
 	' acabou a onda: passa de fase (ou repete a ultima)
@@ -618,6 +709,9 @@ def showLevel(delta)
 	tl = tl + 1
 	if tl > 120 then
 		tl = 0
+		' ninguem comeca a fase com tiro vindo
+		clear(enemy_shots)
+		enemyShotTick = 0
 		stage = INGAME
 	endif
 enddef
