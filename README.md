@@ -19,7 +19,7 @@ O tiro é automático. No celular, use o direcional que aparece na tela.
   China (só foices). A foice aguenta 3 tiros.
 - **Nióbio**: às vezes (10%) um inimigo derruba um zap ao morrer; cada um sobe o nível do tiro (até 3) e no máximo ele
   ainda solta estilhaço.
-- 3 vidas, com um instante de invencibilidade depois de tomar dano.
+- 3 vidas, mostradas no topo da tela, com um instante de invencibilidade depois de tomar dano.
 
 ## Plot
 
