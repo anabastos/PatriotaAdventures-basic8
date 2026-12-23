@@ -149,10 +149,10 @@ class cBullet(point)
 	  y = yb
 	enddef
 	
-	def checkIfIsTouched(instbullet, idxBullet, instenemy, idxEnemy, size)
+	def checkIfIsTouched(shots, instbullet, idxBullet, instenemy, idxEnemy, size)
     	if isTouched(instbullet, instenemy, size) then
 			takeDamage(instenemy, idxEnemy)
-			remove(own_bullets, idxBullet)
+			remove(shots, idxBullet)
 			return 1
 		endif
 		return 0
@@ -224,7 +224,9 @@ class cPatriota(point)
 	enddef
 	
 	def powerUp()
-		niobioLvl = niobioLvl + 1
+		if niobioLvl < 3 then
+			niobioLvl = niobioLvl + 1
+		endif
 	enddef
 
 	def checkIfIsTouched(instbullet, patriota, size)
@@ -259,86 +261,66 @@ def spawnNewShrapnels(origin)
 	push(rightShrapnels, rightShrapnel)
 enddef
 
+' Verifica se o tiro acertou algum inimigo (e remove os dois da tela)
+def hitAnyEnemy(shots, shot, idxShot, size)
+	hit = 0
+	if len(alive_enemies) > 0 then
+		for idxEnemy = len(alive_enemies) - 1 to 0 step -1
+			instenemy = get(alive_enemies, idxEnemy)
+			if shot.checkIfIsTouched(shots, shot, idxShot, instenemy, idxEnemy, size) = 1 then
+				hit = 1
+				exit
+			endif
+		next
+	endif
+	return hit
+enddef
+
+' Estilhacos: dir = -1 para a esquerda, 1 para a direita
+def setShrapnels(shrapnels, delta, origin, dir)
+	if len(shrapnels) > 0 then
+		' de tras pra frente, porque remove da lista durante o laco
+		for idxShrapnels = len(shrapnels) - 1 to 0 step -1
+			instShrapnel = get(shrapnels, idxShrapnels)
+			if hitAnyEnemy(shrapnels, instShrapnel, idxShrapnels, 5) = 0 then
+				if instShrapnel.y = 0 then
+					remove(shrapnels, idxShrapnels)
+				else
+					newY = up(instShrapnel.y, delta, origin.bulletSpeed)
+					if dir < 0 then
+						newX = moveLeft(instShrapnel.x, delta, origin.bulletSpeed / 8)
+					else
+						newX = moveRight(instShrapnel.x, delta, origin.bulletSpeed / 8)
+					endif
+					instShrapnel.setPosition(newX, newY)
+					line newX, newY, newX + dir, newY - 1, 1
+				endif
+			endif
+		next
+	endif
+enddef
+
 b = 0
 def setBullets(delta, origin)
-	handleOwnBullets = coroutine
-	(
-		lambda(delta, origin)
-		(
-			' Set left shrapnels position
-			if len(leftShrapnels) > 0 then
-				for idxShrapnels = 0 to len(leftShrapnels) - 1
-					instLeftShrapnel = get(leftShrapnels, idxShrapnels)
-					
-					' Check shrapnel coision with enemies
-					isRemoved = 0
-					if len(alive_enemies) > 0 then
-						for idxEnemy = 0 to len(alive_enemies) - 1
-							instenemy = get(alive_enemies, idxEnemy)
-							isRemoved = instLeftShrapnel.checkIfIsTouched(instLeftShrapnel, idxShrapnels, instenemy, idxEnemy, 5)
-						next
-					endif
-					
-					if instLeftShrapnel.y = 0 and isRemoved <> 1 then
-						remove(leftShrapnels, idxShrapnels)
-					else
-						newY = up(instLeftShrapnel.y, delta, origin.bulletSpeed)
-						newX = moveLeft(instLeftShrapnel.x, delta, origin.bulletSpeed / 8)
-						instLeftShrapnel.setPosition(newX, newY)
-						line newX, instLeftShrapnel.y, newX - 1, instLeftShrapnel.y - 1, 1
-					endif
-				next
+	setShrapnels(leftShrapnels, delta, origin, -1)
+	setShrapnels(rightShrapnels, delta, origin, 1)
+
+	' Set bullets position
+	if len(own_bullets) > 0 then
+		for idxBullet = len(own_bullets) - 1 to 0 step -1
+			instbullet = get(own_bullets, idxBullet)
+			newY = up(instbullet.y, delta, origin.bulletSpeed)
+			instbullet.setPosition(instbullet.x, newY)
+			spr bulletSprite, instbullet.x, instbullet.y
+
+			' Remove bullets that hit an enemy or are on top
+			if hitAnyEnemy(own_bullets, instbullet, idxBullet, 10) = 0 then
+				if instbullet.y = 0 then
+					remove(own_bullets, idxBullet)
+				endif
 			endif
-			
-			' Set right shrapnels position
-			if len(rightShrapnels) > 0 then
-				for idxShrapnels = 0 to len(rightShrapnels) - 1
-					instRightShrapnel = get(rightShrapnels, idxShrapnels)
-					
-					' Check shrapnel colision with enemies
-					isRemoved = 0
-					if len(alive_enemies) > 0 then
-						for idxEnemy = 0 to len(alive_enemies) - 1
-							instenemy = get(alive_enemies, idxEnemy)
-							isRemoved = instRightShrapnel.checkIfIsTouched(instRightShrapnel, idxShrapnels, instenemy, idxEnemy, 5)
-						next
-					endif
-					
-					if instRightShrapnel.y = 0 and isRemoved <> 1 then
-						remove(rightShrapnels, idxShrapnels)
-					else
-						newY = up(instRightShrapnel.y, delta, origin.bulletSpeed)
-						newX = moveRight(instRightShrapnel.x, delta, origin.bulletSpeed / 8)
-				   		instRightShrapnel.setPosition(newX, newY)
-						line newX, instRightShrapnel.y, newX + 1, instRightShrapnel.y - 1, 1
-					endif
-				next
-			endif
-		
-			' Set bullets position
-			if len(own_bullets) > 0 then
-				for idxBullet = 0 to len(own_bullets) - 1
-					instbullet = get(own_bullets, idxBullet)
-					newY = up(instbullet.y, delta, origin.bulletSpeed)
-					instbullet.setPosition(instbullet.x, newY)
-					spr bulletSprite, instbullet.x, instbullet.y
-	
-					' Check bullet colision with enemies
-					if len(alive_enemies) > 0 then
-						for idxEnemy = 0 to len(alive_enemies) - 1
-							instenemy = get(alive_enemies, idxEnemy)
-							instbullet.checkIfIsTouched(instbullet, idxBullet, instenemy, idxEnemy, 10)
-						next
-					endif
-					' Remove bullets that are on top
-					if instbullet.y = 0 then
-						remove(own_bullets, idxBullet)
-					endif
-				next
-			endif
-		)
-		delta, origin
-	)
+		next
+	endif
 
 	' b = ticks contados para o spawn de outra bala
 	b = b + 1
@@ -349,8 +331,6 @@ def setBullets(delta, origin)
 		endif
 		b = 0
 	endif
-
-	start(handleOwnBullets)
 enddef
 
 def setEnemies(delta, patriota)
@@ -366,22 +346,20 @@ def setEnemies(delta, patriota)
 	next
 enddef
 
-def spawnWave(delta)
-	spawnEnemies = coroutine
-	(
-		lambda(delta)
-		(
-			for i = 0 to MAX_SPAWN - 1
-				enemy = new(cEnemy)
-				enemy.setPosition(20 + i * 20, 20)
-				enemy.setEnemyProperties(0)
-				push(alive_enemies, enemy)
-				wait_for(10)
-			next
-		)
-		delta
-	)
-	start(spawnEnemies)
+' Um inimigo a cada 10 ticks, ate completar a onda
+spawned = 0
+spawnTick = 0
+def spawnWave()
+	if spawned < MAX_SPAWN then
+		if spawnTick mod 10 = 0 then
+			enemy = new(cEnemy)
+			enemy.setPosition(20 + spawned * 20, 20)
+			enemy.setEnemyProperties(LGBT_ENEMY)
+			push(alive_enemies, enemy)
+			spawned = spawned + 1
+		endif
+		spawnTick = spawnTick + 1
+	endif
 enddef
 
 def levelName(n)
@@ -402,7 +380,7 @@ def setPatriota(delta, patriota)
 	endif
 	
 	if len(bonuses) > 0 then
-		for bonusIdx = 0 to len(bonuses) - 1
+		for bonusIdx = len(bonuses) - 1 to 0 step -1
 			bonusInst = get(bonuses, bonusIdx)
 			if isTouched(patriota, bonusInst, 8) then
 				patriota.powerUp()
@@ -430,7 +408,7 @@ def setPatriota(delta, patriota)
 		iNiobioWarning = iNiobioWarning + 1
 		if iNiobioWarning > 0 and iNiobioWarning < 10 then
 			text 20, 105, "Seu niobio esta", rgba(226, 106, 106)
-			text 14, 115, "no máximo poder!!!", rgba(226, 106, 106)
+			text 14, 115, "no maximo poder!!!", rgba(226, 106, 106)
 		elseif iNiobioWarning >= 10 then
 			iNiobioWarning = 0
 		endif
@@ -441,8 +419,6 @@ enddef
 
 t = 0
 REM play "T120 B6 E6 D#6 E6 F#6 G#3 F#6 G#6 A6 A#6 B3", 0, 0, true
-
-waveSpawned = 0
 
 def game(delta)
 	if screen = URSAL then
@@ -464,17 +440,14 @@ def game(delta)
 	setEnemies(delta, patriota)
 
 	' acabou a onda: passa de fase (ou repete a ultima)
-	if waveSpawned = 1 and len(alive_enemies) = 0 then
+	if spawned = MAX_SPAWN and len(alive_enemies) = 0 then
 		if screen < CHINA then
 			screen = screen + 1
 		endif
-		waveSpawned = 0
+		spawned = 0
+		spawnTick = 0
 	endif
-
-	if waveSpawned = 0 then
-		spawnWave(delta)
-		waveSpawned = 1
-	endif
+	spawnWave()
 
 	if patriota.life < 1 then
 		stage = GAMEOVER
