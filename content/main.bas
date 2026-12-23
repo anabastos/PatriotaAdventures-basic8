@@ -28,7 +28,7 @@ CHINA = 3
 LIFES = 3
 SPEED = 50
 MAX_SPAWN = 6
-DROP_RATE = 30 ' chance (%) de um inimigo soltar o zap ao morrer
+DROP_RATE = 10 ' chance (%) de um inimigo soltar o zap ao morrer
 
 ' Enemys
 LGBT_ENEMY = 0

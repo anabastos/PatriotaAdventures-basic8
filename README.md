@@ -17,7 +17,7 @@ O tiro é automático. No celular, use o direcional que aparece na tela.
 
 - **4 fases**: FIESP (bandeiras), Cuba (bandeiras e foices), Venezuela (bandeiras, com foices vindo dos cantos) e
   China (só foices). A foice aguenta 3 tiros.
-- **Nióbio**: às vezes (30%) um inimigo derruba um zap ao morrer; cada um sobe o nível do tiro (até 3) e no máximo ele
+- **Nióbio**: às vezes (10%) um inimigo derruba um zap ao morrer; cada um sobe o nível do tiro (até 3) e no máximo ele
   ainda solta estilhaço.
 - 3 vidas, com um instante de invencibilidade depois de tomar dano.
 

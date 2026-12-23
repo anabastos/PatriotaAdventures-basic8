@@ -64,6 +64,8 @@
       print: function (text) { console.log(text); },
       printErr: function (text) { console.warn(text); },
       setStatus: function (text) { if (!text) statusEl.hidden = true; },
+      // Sem isto o navegador pode rodar um b8p.data antigo do cache depois de uma atualização.
+      locateFile: function (nome) { return nome === 'b8p.data' ? nome + '?t=' + Date.now() : nome; },
       onAbort: function () { falhou('O jogo parou de funcionar. Recarregue a página para tentar de novo.'); }
     };
     document.getElementById('fullscreen').onclick = function () {
